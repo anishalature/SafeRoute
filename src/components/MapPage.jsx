@@ -108,44 +108,66 @@ function MapPage() {
       }
 
       // Modify route behavior based on Safest vs Fastest selection
-      const lineStyleColor = routeType === 'safest' ? '#28a745' : '#0d6efd';
+      const mainRouteColor = routeType === 'safest' ? '#28a745' : '#dc3545';
 
-      const routingControl = L.Routing.control({
-        waypoints: [
-          L.latLng(startCoords[0], startCoords[1]),
-          L.latLng(destCoords[0], destCoords[1])
-        ],
-        lineOptions: {
-          styles: [{ color: lineStyleColor, opacity: 0.8, weight: 6 }]
-        },
-        routeWhileDragging: true
-      }).addTo(mapRef.current);
+const routingControl = L.Routing.control({
+  waypoints: [
+    L.latLng(startCoords[0], startCoords[1]),
+    L.latLng(destCoords[0], destCoords[1])
+  ],
+  showAlternatives: true,
+  lineOptions: {
+    styles: [{ color: mainRouteColor, opacity: 0.9, weight: 7 }]
+  },
+  altLineOptions: {
+    styles: [{ color: '#dc3545', opacity: 0.7, weight: 5 }]
+  }
+}).addTo(mapRef.current);
 
+// Hide the large white turn-by-turn text box overlaying the map
+const container = routingControl.getContainer();
+if (container) {
+  container.style.display = 'none';
+}
       routingControlRef.current = routingControl;
 
       routingControl.on('routesfound', function(e) {
-        const summary = e.routes[0].summary;
-        const distanceKm = summary.totalDistance / 1000;
-        
-        // Bonus safety score for choosing "Safest Route" option
-        let score = routeType === 'safest' 
-          ? Math.max(75, Math.floor(98 - (distanceKm * 0.3)))
-          : Math.max(55, Math.floor(88 - (distanceKm * 0.6)));
+  const summary = e.routes[0].summary;
+  const distanceKm = summary.totalDistance / 1000;
+  
+  // 1. Base score starts high for short distances
+  let baseScore = 100;
 
-        if (isNightMode) score -= 5; // Extra strict penalty during night mode
+  // 2. Deduct points for longer distances (scaled smoothly)
+  const distancePenalty = Math.min(35, distanceKm * 0.02); 
+  baseScore -= distancePenalty;
 
-        const badge = document.getElementById('safety-score-display');
-        if (badge) {
-          const badgeColor = score > 80 ? '#28a745' : score > 60 ? '#ffc107' : '#dc3545';
-          badge.style.backgroundColor = badgeColor;
-          badge.style.color = 'white';
-          badge.innerHTML = `
-            <strong>Mode:</strong> ${routeType.toUpperCase()} | 
-            <strong>Safety Score:</strong> ${score}/100 | 
-            <strong>Distance:</strong> ${distanceKm.toFixed(2)} km
-          `;
-        }
-      });
+  // 3. Deduct points if user picks Fastest instead of Safest
+  if (routeType === 'fastest') {
+    baseScore -= 12;
+  }
+
+  // 4. Night Mode penalty
+  if (isNightMode) {
+    baseScore -= 15;
+  }
+
+  // 5. Calculate final score strictly bounded between 0% and 100%
+  const finalScore = Math.max(10, Math.min(100, Math.round(baseScore)));
+
+  // Update Display Badge
+  const badge = document.getElementById('safety-score-display');
+  if (badge) {
+    const badgeColor = finalScore >= 80 ? '#28a745' : finalScore >= 50 ? '#ffc107' : '#dc3545';
+    badge.style.backgroundColor = badgeColor;
+    badge.style.color = 'white';
+    badge.innerHTML = `
+      <strong>Mode:</strong> ${routeType.toUpperCase()} | 
+      <strong>Safety Score:</strong> ${finalScore}% | 
+      <strong>Distance:</strong> ${distanceKm.toFixed(2)} km
+    `;
+  }
+});
     } catch (err) {
       alert(err.message);
     }
